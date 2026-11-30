@@ -12,8 +12,8 @@ uses: KPNP-R-D/github-actions-module/.github/workflows/notify-telegram.yml@v2
 
 ## 메시지 서식
 
-- 이모지는 🧩(PR) ✅(배포 성공 · 리뷰 승인) ❌(배포 실패) 🔴(리뷰 변경 요청) 💬(리뷰 코멘트) 머리말과 PR 「리뷰」 줄의 🔴(필요) 🟢(불필요) 🟡(미정) ⚪(미기재)만 쓴다.
-- 첫 줄은 굵은 머리말이고 그 바로 아래가 **핵심 묶음**이다(PR 은 핵심 묶음 안을 빈 줄로 리뷰 / 레포·프로젝트·PR / 제목 / 작성자·브랜치·링크로 나눈다). 부가 정보는 빈 줄 뒤 **굵은 소제목**으로 묶는다.
+- 이모지는 🧩(PR) 🟣(PR 머지) ⚫(PR 닫힘) ✅(배포 성공 · 리뷰 승인) ❌(배포 실패) 🔴(리뷰 변경 요청) 💬(리뷰 코멘트) 머리말과 PR 「리뷰」 줄의 🔴(필요) 🟢(불필요) 🟡(미정) ⚪(미기재)만 쓴다.
+- 첫 줄은 굵은 머리말이고 그 바로 아래가 **핵심 묶음**이다(PR 열림은 핵심 묶음 안을 빈 줄로 리뷰 / 레포·프로젝트·PR / 제목 / 작성자·브랜치·링크로 나눈다). 부가 정보는 빈 줄 뒤 **굵은 소제목**으로 묶는다.
 - 소제목 줄을 뺀 모든 줄은 `항목: 값` 이다(PR 「PR」 번호 줄은 줄 전체를 굵게 하고, 「리뷰」 줄은 값별 이모지를 앞에 붙이고 줄 전체를 굵게 한다). 값이 없는 항목은 줄째, 항목이 하나도 없는 묶음은 소제목째 빠진다. 리뷰 알림만 예외다(아래).
 - `parse_mode=HTML` 로 보내고 모든 값은 HTML 이스케이프한다. 링크 미리보기는 끈다.
 - 링크는 `<a>` 로 감싸지 않고 URL 을 값으로 그대로 적는다 — 텔레그램은 보이는 글자와 주소가 다른 링크에 열기 확인창을 띄운다.
@@ -47,6 +47,23 @@ PR: #123                         (굵게)
 > 필요 / 불필요 중 하나만 남겨주세요.
 
 필요
+```
+
+### PR 머지 · 닫힘
+
+PR 이 닫히면 머지됐는지에 따라 한 건 보낸다. 리뷰 줄·상세 묶음은 없다 — 열림 알림에서 이미 보냈다.
+
+```
+🟣 #412 PR 머지                  ← ⚫ #412 PR 닫힘 (머지 없이 닫음)
+레포: KPNP-Web
+프로젝트: kpnp-champs              (inputs.project)
+
+제목: [fix] 품새 - …
+
+작성자: jw
+머지: mandykr                     (← 닫음: 닫은 사람)
+브랜치: fix/referee → dev
+링크: https://github.com/KPNP-R-D/KPNP-Web/pull/412
 ```
 
 ### 리뷰
@@ -88,7 +105,7 @@ https://github.com/KPNP-R-D/KPNP-Web/pull/412#pullrequestreview-123456   (그 �
 
 | event_kind | 호출 이벤트 | 보냄 | 보내지 않음 (job 은 성공) |
 |---|---|---|---|
-| `pr` | `pull_request` · `pull_request_target` | `opened` · `reopened` · `ready_for_review` | Draft PR, 그 밖의 action(`synchronize` 등), `pull_request` 이벤트의 Dependabot·fork PR (Secret 이 넘어오지 않는다) |
+| `pr` | `pull_request` · `pull_request_target` | `opened` · `reopened` · `ready_for_review` · `closed`(머지 · 닫힘) | Draft PR(닫힘 포함), 그 밖의 action(`synchronize` 등), `pull_request` 이벤트의 Dependabot PR(작성자 기준 — 사람이 머지해도)·fork PR(삭제된 fork 포함) (Secret 이 넘어오지 않는다) |
 | `review` | `pull_request_review` | `submitted` 이고 state 가 `approved` · `changes_requested` · 본문 있는 `commented` | 본문 없는 `commented`(인라인 코멘트 답글이 이것이 된다), `submitted` 가 아닌 action, fork PR |
 | `deploy` | 아무 이벤트 | `result` = `success` · `failure` | `result` = `cancelled` · `skipped` |
 
@@ -149,7 +166,7 @@ name: Notify PR
 
 on:
   pull_request:
-    types: [opened, reopened, ready_for_review]
+    types: [opened, reopened, ready_for_review, closed]
 
 jobs:
   notify:
@@ -207,9 +224,10 @@ jobs:
 
 | v1 | v2 |
 |---|---|
-| `event_kind: push` · `merge` | 없다 — 지우거나 실제 배포 job 의 `deploy` 알림으로 바꾼다 |
+| `event_kind: push` | 없다 — 지우거나 실제 배포 job 의 `deploy` 알림으로 바꾼다 |
+| `event_kind: merge` | `event_kind: pr` 의 `closed` — PR 알림 `types` 에 `closed` 를 더한다 |
 | `event_kind: deploy` + `result: success` 고정값 | 실제 결과를 넘긴다 (위 예시의 `result` 식) |
-| PR 알림을 `synchronize`·`closed` 에도 호출 | `types: [opened, reopened, ready_for_review]` 만 — 그 밖의 action 은 모듈이 건너뛴다 |
+| PR 알림을 `synchronize` 에도 호출 | `types: [opened, reopened, ready_for_review, closed]` 만 — 그 밖의 action 은 모듈이 건너뛴다 |
 | `TELEGRAM_TO` 로 대신 보냄 | 대신 보내지 않는다 — `TELEGRAM_TO_PR`(레포) · `TELEGRAM_TO_DEPLOY`(조직) 를 등록한다 |
 | Secret 을 하나씩 전달 | `secrets: inherit` |
 | `permissions: contents: read` | 배포 알림 job 에 `actions: read` 를 더한다 |

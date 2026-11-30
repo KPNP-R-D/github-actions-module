@@ -96,53 +96,76 @@ jobs:
                 opened)           TITLE="PR 열림" ;;
                 reopened)         TITLE="PR 재오픈" ;;
                 ready_for_review) TITLE="PR 리뷰 준비 완료" ;;
+                closed)           ;;
                 *) skip "PR action=$ACTION 은 알림 대상이 아니다" ;;
               esac
               if [[ "$(ev '.pull_request.draft')" == "true" ]]; then skip "Draft PR"; fi
               # pull_request 이벤트는 Dependabot·fork PR 에 Secret 을 넘기지 않는다
               if [[ "$GITHUB_EVENT_NAME" == "pull_request" ]]; then
-                if [[ "$GITHUB_ACTOR" == "dependabot[bot]" ]]; then skip "Dependabot PR"; fi
+                # closed 의 actor 는 닫은 사람이다 — 작성자로도 본다
+                if [[ "$GITHUB_ACTOR" == "dependabot[bot]" || "$(ev '.pull_request.user.login')" == "dependabot[bot]" ]]; then skip "Dependabot PR"; fi
                 HEAD_REPO="$(ev '.pull_request.head.repo.full_name')"
-                if [[ -n "$HEAD_REPO" && "$HEAD_REPO" != "$REPO" ]]; then skip "fork PR ($HEAD_REPO)"; fi
+                # fork 를 지우면 head.repo 가 null 이 된다
+                if [[ -z "$HEAD_REPO" ]]; then skip "head 레포가 없는 PR (삭제된 fork)"; fi
+                if [[ "$HEAD_REPO" != "$REPO" ]]; then skip "fork PR ($HEAD_REPO)"; fi
               fi
 
-              # 본문 「## 👀 리뷰」 절의 첫 값 줄(안내 인용·HTML 주석·빈 줄 제외). 절이 있는데 값이 필요·불필요·미정이 아니면 미기재
-              # awk 는 입력을 끝까지 읽는다 — 중간에 exit 하면 앞 단계가 SIGPIPE 로 죽고 pipefail 이 step 을 실패시킨다
-              REVIEW="$(jq -r '.pull_request.body // ""' "$EV" | tr -d '\r' | awk '
-                d { next }
-                /^##[[:space:]]/ { if (f) d = 1; else if ($0 ~ /^##[[:space:]]*👀[[:space:]]*리뷰[[:space:]]*$/) f = 1; next }
-                f && /^[[:space:]]*(>.*|<!--.*)?$/ { next }
-                f { v = $0; gsub(/^[[:space:]]+|[[:space:]]+$/, "", v); d = 1 }
-                END { if (f) print (v == "" ? "?" : v) }')"
-              case "$REVIEW" in
-                ""|필요|불필요|미정) ;;
-                *) REVIEW="미기재" ;;
-              esac
+              # 머지·닫힘은 결과만 알린다 — 리뷰 줄·상세 묶음은 열림 알림에서 이미 보냈다
+              if [[ "$ACTION" == "closed" ]]; then
+                NUM="$(ev '.pull_request.number')"
+                if [[ "$(ev '.pull_request.merged')" == "true" ]]; then
+                  HEADER="🟣 #$NUM PR 머지"; BY_LABEL="머지"; BY="$(ev '.pull_request.merged_by.login')"
+                else
+                  HEADER="⚫ #$NUM PR 닫힘"; BY_LABEL="닫음"; BY="$(ev '.sender.login')"
+                fi
+                add "레포" "$(esc "${REPO#*/}")"
+                add "프로젝트" "$(esc "$IN_PROJECT")"
+                CUR+=("")
+                add "제목" "$(esc "$(ev '.pull_request.title')")"
+                CUR+=("")
+                add "작성자" "$(esc "$(ev '.pull_request.user.login')")"
+                add "$BY_LABEL" "$(esc "$BY")"
+                add "브랜치" "$(esc "$(ev '.pull_request.head.ref') → $(ev '.pull_request.base.ref')")"
+                add "링크" "$(esc "$(ev '.pull_request.html_url')")"
+              else
+                # 본문 「## 👀 리뷰」 절의 첫 값 줄(안내 인용·HTML 주석·빈 줄 제외). 절이 있는데 값이 필요·불필요·미정이 아니면 미기재
+                # awk 는 입력을 끝까지 읽는다 — 중간에 exit 하면 앞 단계가 SIGPIPE 로 죽고 pipefail 이 step 을 실패시킨다
+                REVIEW="$(jq -r '.pull_request.body // ""' "$EV" | tr -d '\r' | awk '
+                  d { next }
+                  /^##[[:space:]]/ { if (f) d = 1; else if ($0 ~ /^##[[:space:]]*👀[[:space:]]*리뷰[[:space:]]*$/) f = 1; next }
+                  f && /^[[:space:]]*(>.*|<!--.*)?$/ { next }
+                  f { v = $0; gsub(/^[[:space:]]+|[[:space:]]+$/, "", v); d = 1 }
+                  END { if (f) print (v == "" ? "?" : v) }')"
+                case "$REVIEW" in
+                  ""|필요|불필요|미정) ;;
+                  *) REVIEW="미기재" ;;
+                esac
 
-              HEADER="🧩 $TITLE"
-              # 리뷰 줄만 눈에 띄게 — 머리말 바로 아래 · 값별 이모지 + 줄 전체 굵게 (값은 필요·불필요·미정·미기재 고정어라 이스케이프 불필요)
-              case "$REVIEW" in
-                필요)   REVIEW_ICON="🔴" ;;
-                불필요) REVIEW_ICON="🟢" ;;
-                미정)   REVIEW_ICON="🟡" ;;
-                *)      REVIEW_ICON="⚪" ;;
-              esac
-              # 빈 문자열 원소는 빈 줄이 된다
-              if [[ -n "$REVIEW" ]]; then CUR+=("$REVIEW_ICON <b>리뷰: $REVIEW</b>" ""); fi
-              add "레포" "$(esc "${REPO#*/}")"
-              add "프로젝트" "$(esc "$IN_PROJECT")"
-              # PR 번호 줄은 줄 전체 굵게 (값은 정수라 이스케이프 불필요)
-              CUR+=("<b>PR: #$(ev '.pull_request.number')</b>" "")
-              add "제목" "$(esc "$(ev '.pull_request.title')")"
-              CUR+=("")
-              add "작성자" "$(esc "$(ev '.pull_request.user.login')")"
-              add "브랜치" "$(esc "$(ev '.pull_request.head.ref') → $(ev '.pull_request.base.ref')")"
-              # 링크는 <a> 로 감싸지 않고 URL 그대로 둔다 — 글자와 주소가 다른 링크는 텔레그램이 열기 확인창을 띄운다
-              add "링크" "$(esc "$(ev '.pull_request.html_url')")"
-              section "상세"
-              add "리뷰어" "$(esc "$(jq -r '[(.pull_request.requested_reviewers // [])[].login, (.pull_request.requested_teams // [])[].name] | join(", ")' "$EV")")"
-              add "변경" "커밋 $(ev '.pull_request.commits') · 파일 $(ev '.pull_request.changed_files') · +$(ev '.pull_request.additions') −$(ev '.pull_request.deletions')"
-              add "라벨" "$(esc "$(jq -r '[(.pull_request.labels // [])[].name] | join(", ")' "$EV")")"
+                HEADER="🧩 $TITLE"
+                # 리뷰 줄만 눈에 띄게 — 머리말 바로 아래 · 값별 이모지 + 줄 전체 굵게 (값은 필요·불필요·미정·미기재 고정어라 이스케이프 불필요)
+                case "$REVIEW" in
+                  필요)   REVIEW_ICON="🔴" ;;
+                  불필요) REVIEW_ICON="🟢" ;;
+                  미정)   REVIEW_ICON="🟡" ;;
+                  *)      REVIEW_ICON="⚪" ;;
+                esac
+                # 빈 문자열 원소는 빈 줄이 된다
+                if [[ -n "$REVIEW" ]]; then CUR+=("$REVIEW_ICON <b>리뷰: $REVIEW</b>" ""); fi
+                add "레포" "$(esc "${REPO#*/}")"
+                add "프로젝트" "$(esc "$IN_PROJECT")"
+                # PR 번호 줄은 줄 전체 굵게 (값은 정수라 이스케이프 불필요)
+                CUR+=("<b>PR: #$(ev '.pull_request.number')</b>" "")
+                add "제목" "$(esc "$(ev '.pull_request.title')")"
+                CUR+=("")
+                add "작성자" "$(esc "$(ev '.pull_request.user.login')")"
+                add "브랜치" "$(esc "$(ev '.pull_request.head.ref') → $(ev '.pull_request.base.ref')")"
+                # 링크는 <a> 로 감싸지 않고 URL 그대로 둔다 — 글자와 주소가 다른 링크는 텔레그램이 열기 확인창을 띄운다
+                add "링크" "$(esc "$(ev '.pull_request.html_url')")"
+                section "상세"
+                add "리뷰어" "$(esc "$(jq -r '[(.pull_request.requested_reviewers // [])[].login, (.pull_request.requested_teams // [])[].name] | join(", ")' "$EV")")"
+                add "변경" "커밋 $(ev '.pull_request.commits') · 파일 $(ev '.pull_request.changed_files') · +$(ev '.pull_request.additions') −$(ev '.pull_request.deletions')"
+                add "라벨" "$(esc "$(jq -r '[(.pull_request.labels // [])[].name] | join(", ")' "$EV")")"
+              fi
               ;;
 
             review)
