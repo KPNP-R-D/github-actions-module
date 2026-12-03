@@ -120,12 +120,7 @@ jobs:
                 fi
                 add "레포" "$(esc "${REPO#*/}")"
                 add "프로젝트" "$(esc "$IN_PROJECT")"
-                CUR+=("")
-                add "제목" "$(esc "$(ev '.pull_request.title')")"
-                CUR+=("")
-                add "작성자" "$(esc "$(ev '.pull_request.user.login')")"
                 add "$BY_LABEL" "$(esc "$BY")"
-                add "브랜치" "$(esc "$(ev '.pull_request.head.ref') → $(ev '.pull_request.base.ref')")"
                 add "링크" "$(esc "$(ev '.pull_request.html_url')")"
               else
                 # 본문 「## 👀 리뷰」 절의 첫 값 줄(안내 인용·HTML 주석·빈 줄 제외). 절이 있는데 값이 필요·불필요·미정이 아니면 미기재
