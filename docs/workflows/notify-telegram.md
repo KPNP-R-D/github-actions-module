@@ -12,7 +12,7 @@ uses: KPNP-R-D/github-actions-module/.github/workflows/notify-telegram.yml@v2
 
 ## 메시지 서식
 
-- 이모지는 🧩(PR) 🟣(PR 머지) ⚫(PR 닫힘) ✅(배포 성공 · 리뷰 승인) ❌(배포 실패) 🔴(리뷰 변경 요청) 💬(리뷰 코멘트) 머리말과 PR 「리뷰」 줄의 🔴(필요) 🟢(불필요) 🟡(미정) ⚪(미기재), PR 「API 변경」 줄의 🔌만 쓴다.
+- 이모지는 🧩(PR) 🟣(PR 머지) ⚫(PR 닫힘) ✅(배포 성공 · 리뷰 승인) ❌(배포 실패) 🔴(리뷰 변경 요청) 💬(리뷰 코멘트) 머리말과 PR 「리뷰」 줄의 🔴(필요) 🟢(불필요) 🟡(미정) ⚪(미기재), PR 「API 변경」 줄의 🔌, 차이 처리 알림의 🆕(등록) 🚀(API dev 반영)만 쓴다.
 - 첫 줄은 굵은 머리말이고 그 바로 아래가 **핵심 묶음**이다(PR 열림은 핵심 묶음 안을 빈 줄로 리뷰 / 레포·프로젝트·PR / 제목 / 작성자·브랜치·링크로 나눈다). 부가 정보는 빈 줄 뒤 **굵은 소제목**으로 묶는다.
 - 소제목 줄을 뺀 모든 줄은 `항목: 값` 이다(PR 「PR」 번호 줄은 줄 전체를 굵게 하고, 「리뷰」 줄은 값별 이모지를 앞에 붙이고 줄 전체를 굵게 한다). 값이 없는 항목은 줄째, 항목이 하나도 없는 묶음은 소제목째 빠진다. 리뷰 알림만 예외다(아래).
 - `parse_mode=HTML` 로 보내고 모든 값은 HTML 이스케이프한다. 링크 미리보기는 끈다.
@@ -108,6 +108,23 @@ https://github.com/KPNP-R-D/KPNP-Web/pull/412#pullrequestreview-123456   (그 �
 서비스: https://dev.example.com    (inputs.url)
 ```
 
+### 기획서 차이 처리 (프론트·백엔드)
+
+프론트가 기획서 차이를 Jira 에 올린(🆕 `gap-registered`) 시점과 바뀐 API 계약이 dev 에 반영된(🚀 `api-deployed`) 시점을 「프론트·백엔드」 방에 알린다.
+GitHub 이벤트가 아니라 로컬 Claude Code 스킬(kpnp-tools `spec-gap` · `spec-gap-backend` 의 `api-change-notice`)이 호출 레포의 `workflow_dispatch` 를 실행해 보낸다.
+
+```
+🚀 API dev 반영                  ← 🆕 기획서 차이 등록
+비호환 0 · 추가 1 · 동작 0         (inputs.summary 첫 줄 · 굵게 · 300자까지)
+
+이슈: KYORUGI-400                 (inputs.issue_key)
+제목: [KYORUGI-400] feat(kyorugi): 참가 목록에 QR 코드를 싣는다   (inputs.title · 200자까지)
+프로젝트: kyorugi                  (inputs.project)
+PR: #601 · https://github.com/KPNP-R-D/KPNP-Web/pull/601   (inputs.pr — 호출 레포의 PR)
+보낸 사람: front-dev              (워크플로를 실행한 사람)
+링크: https://kpnp.atlassian.net/browse/KYORUGI-400   (inputs.url)
+```
+
 ---
 
 ## 보내는 조건
@@ -117,10 +134,12 @@ https://github.com/KPNP-R-D/KPNP-Web/pull/412#pullrequestreview-123456   (그 �
 | `pr` | `pull_request` · `pull_request_target` | `opened` · `reopened` · `ready_for_review` · `closed`(머지 · 닫힘) | Draft PR(닫힘 포함), 그 밖의 action(`synchronize` 등), `pull_request` 이벤트의 Dependabot PR(작성자 기준 — 사람이 머지해도)·fork PR(삭제된 fork 포함) (Secret 이 넘어오지 않는다) |
 | `review` | `pull_request_review` | `submitted` 이고 state 가 `approved` · `changes_requested` · 본문 있는 `commented` | 본문 없는 `commented`(인라인 코멘트 답글이 이것이 된다), `submitted` 가 아닌 action, fork PR |
 | `deploy` | 아무 이벤트 | `result` = `success` · `failure` | `result` = `cancelled` · `skipped` |
+| `gap-registered` · `api-deployed` | 아무 이벤트(보통 `workflow_dispatch`) | 항상 | — |
 
 실패로 끝나는 경우 — 잘못 호출했거나 설정이 빠졌다는 뜻이다.
 
-- `event_kind` 가 `pr` · `review` · `deploy` 가 아니다
+- `event_kind` 가 위 다섯 값이 아니다
+- 차이 처리 알림에 `issue_key` · `title` · `pr` 가 모두 비었거나, `pr` 이 숫자가 아니다
 - `event_kind: pr` 를 pull_request 가 아닌 이벤트에서 호출했다
 - `event_kind: review` 를 pull_request_review 가 아닌 이벤트에서 호출했다
 - `deploy` 의 `result` 가 비었거나 위 네 값이 아니다
@@ -133,13 +152,19 @@ https://github.com/KPNP-R-D/KPNP-Web/pull/412#pullrequestreview-123456   (그 �
 
 | Input | 대상 | 설명 |
 |---|---|---|
-| `event_kind` | 공통 · 필수 | `pr` \| `review` \| `deploy` |
+| `event_kind` | 공통 · 필수 | `pr` \| `review` \| `deploy` \| `gap-registered` \| `api-deployed` |
 | `result` | deploy · 필수 | `success` \| `failure` \| `cancelled` \| `skipped` |
 | `project` | 공통 | 프로젝트/서비스명 — 한 레포에 여러 서비스가 있으면 호출 레포가 변경 경로에서 뽑아 넘긴다 |
 | `environment` | deploy | `dev` · `stg` · `prod` 등 |
 | `message` | deploy | 배포 메모 (첫 줄만 쓴다) |
 | `tag` | deploy | 배포한 태그 |
-| `url` | deploy | 배포된 서비스 주소 |
+| `url` | deploy · 차이 처리 | 배포된 서비스 주소 · Jira 이슈 링크 |
+| `issue_key` | 차이 처리 | Jira 이슈 키(여럿이면 쉼표) |
+| `title` | 차이 처리 | 이슈 summary 또는 PR 제목 |
+| `summary` | 차이 처리 | 한 줄 요약 — 행 수·1차 분류·API 변경 요약 |
+| `pr` | 차이 처리 | 호출 레포의 PR 번호(숫자) |
+
+입력값은 모두 첫 줄만 쓴다.
 
 ## Secret
 
@@ -150,6 +175,7 @@ https://github.com/KPNP-R-D/KPNP-Web/pull/412#pullrequestreview-123456   (그 �
 | `TELEGRAM_TOKEN` | 공통 | 조직 Secret (KPNP_Notifier_bot) |
 | `TELEGRAM_TO_PR` | pr · review | **레포 Secret** — PR 방은 레포마다 다르다 |
 | `TELEGRAM_TO_DEPLOY` | deploy | 조직 Secret (「배포」 방) |
+| `TELEGRAM_TO_FE_BE` | 차이 처리 | 조직 Secret (「프론트·백엔드」 방 · private 레포 전체) |
 
 봇이 대상 채팅방에 들어가 있어야 한다. 조직 Secret 은 Repository access 에 호출 레포가 포함돼야 한다.
 
@@ -224,6 +250,41 @@ jobs:
       # 앞 job 이 실패하면 deploy 는 skipped 가 된다 — 실패를 failure 로 접어서 넘긴다
       # needs 에 상류 job 을 전부 적는다. 빠진 job 의 실패는 skipped 로 묻혀 알림이 가지 않는다
       result: ${{ contains(needs.*.result, 'failure') && 'failure' || needs.deploy.result }}
+    secrets: inherit
+```
+
+### 차이 처리 알림 — `.github/workflows/notify-fe-be.yml`
+
+스킬이 `gh workflow run notify-fe-be.yml --repo <레포> --json < inputs.json` 으로 실행한다. `workflow_dispatch` 는 기본 브랜치에 파일이 있어야 실행된다.
+
+```yaml
+name: Notify FE-BE
+
+on:
+  workflow_dispatch:
+    inputs:
+      kind:
+        type: choice
+        options: [gap-registered, api-deployed]
+        required: true
+      issue_key: { type: string, required: false }
+      title: { type: string, required: false }
+      summary: { type: string, required: false }
+      project: { type: string, required: false }
+      pr: { type: string, required: false }
+      url: { type: string, required: false }
+
+jobs:
+  notify:
+    uses: KPNP-R-D/github-actions-module/.github/workflows/notify-telegram.yml@v2
+    with:
+      event_kind: ${{ inputs.kind }}
+      issue_key: ${{ inputs.issue_key }}
+      title: ${{ inputs.title }}
+      summary: ${{ inputs.summary }}
+      project: ${{ inputs.project }}
+      pr: ${{ inputs.pr }}
+      url: ${{ inputs.url }}
     secrets: inherit
 ```
 
