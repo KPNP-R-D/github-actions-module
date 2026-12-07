@@ -255,7 +255,7 @@ jobs:
 
 ### 차이 처리 알림 — `.github/workflows/notify-fe-be.yml`
 
-스킬이 `gh workflow run notify-fe-be.yml --repo <레포> --json < inputs.json` 으로 실행한다. `workflow_dispatch` 는 기본 브랜치에 파일이 있어야 실행된다.
+스킬이 `gh workflow run notify-fe-be.yml --repo <레포> --json < inputs.json` 으로 실행한다. `workflow_dispatch` 는 기본 브랜치에 파일이 있어야 실행된다. 이 알림 종류는 v2.8.0 부터 있다 — `v2` 태그가 그 뒤를 가리킨 다음에 호출 워크플로를 넣는다.
 
 ```yaml
 name: Notify FE-BE
