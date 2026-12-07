@@ -5,7 +5,7 @@ on:
   workflow_call:
     inputs:
       event_kind:
-        description: "pr | review | deploy"
+        description: "pr | review | deploy | gap-registered | api-deployed"
         required: true
         type: string
       project:
@@ -29,7 +29,23 @@ on:
         required: false
         type: string
       url:
-        description: "배포된 서비스 주소 (deploy)"
+        description: "배포된 서비스 주소 (deploy) · Jira 이슈 링크 (gap-registered·api-deployed)"
+        required: false
+        type: string
+      issue_key:
+        description: "Jira 이슈 키, 여럿이면 쉼표 (gap-registered·api-deployed)"
+        required: false
+        type: string
+      title:
+        description: "이슈 summary 또는 PR 제목 (gap-registered·api-deployed)"
+        required: false
+        type: string
+      summary:
+        description: "한 줄 요약 — 행 수·1차 분류·API 변경 요약 (gap-registered·api-deployed)"
+        required: false
+        type: string
+      pr:
+        description: "PR 번호 (api-deployed)"
         required: false
         type: string
     secrets:
@@ -38,6 +54,8 @@ on:
       TELEGRAM_TO_PR:
         required: false
       TELEGRAM_TO_DEPLOY:
+        required: false
+      TELEGRAM_TO_FE_BE:
         required: false
 
 jobs:
@@ -57,6 +75,10 @@ jobs:
           IN_MESSAGE: ${{ inputs.message }}
           IN_TAG: ${{ inputs.tag }}
           IN_URL: ${{ inputs.url }}
+          IN_KEY: ${{ inputs.issue_key }}
+          IN_TITLE: ${{ inputs.title }}
+          IN_SUMMARY: ${{ inputs.summary }}
+          IN_PR: ${{ inputs.pr }}
         run: |
           set -euo pipefail
 
@@ -71,7 +93,7 @@ jobs:
           api() { local out; if out="$(gh api "$@" 2>/dev/null)"; then printf '%s' "$out"; fi; }
 
           # 한 줄에 「항목: 값」 하나 — 입력값은 첫 줄만 쓴다
-          for v in IN_PROJECT IN_ENV IN_MESSAGE IN_TAG IN_URL; do printf -v "$v" '%s' "${!v%%$'\n'*}"; done
+          for v in IN_PROJECT IN_ENV IN_MESSAGE IN_TAG IN_URL IN_KEY IN_TITLE IN_SUMMARY IN_PR; do printf -v "$v" '%s' "${!v%%$'\n'*}"; done
 
           # 머리말 바로 아래가 핵심 묶음, 그 뒤는 굵은 소제목으로 묶는다. 빈 묶음은 소제목째 뺀다
           BODY=""; SECTION=""; CUR=()
@@ -276,8 +298,27 @@ jobs:
               add "서비스" "$(esc "$IN_URL")"
               ;;
 
+            # 프론트·백엔드 차이 처리 알림 — 로컬 스킬(spec-gap·api-change-notice)이 호출 레포의 workflow_dispatch 로 보낸다
+            gap-registered|api-deployed)
+              case "$EVENT_KIND" in
+                gap-registered) HEADER="🆕 기획서 차이 등록" ;;
+                api-deployed)   HEADER="🚀 API dev 반영" ;;
+              esac
+              if [[ -z "$IN_KEY$IN_TITLE$IN_PR" ]]; then echo "::error::issue_key · title · pr 중 하나는 있어야 한다"; exit 1; fi
+              if [[ -n "$IN_PR" && ! "$IN_PR" =~ ^[0-9]+$ ]]; then echo "::error::pr 은 숫자여야 한다 (현재: '${IN_PR}')"; exit 1; fi
+              # 요약 줄만 눈에 띄게 — 머리말 바로 아래 · 줄 전체 굵게
+              if [[ -n "$IN_SUMMARY" ]]; then CUR+=("<b>$(esc "${IN_SUMMARY:0:300}")</b>" ""); fi
+              add "이슈" "$(esc "$IN_KEY")"
+              add "제목" "$(esc "${IN_TITLE:0:200}")"
+              add "프로젝트" "$(esc "$IN_PROJECT")"
+              if [[ -n "$IN_PR" ]]; then add "PR" "#$IN_PR · $(esc "$SERVER/$REPO/pull/$IN_PR")"; fi
+              add "보낸 사람" "$(esc "${GITHUB_TRIGGERING_ACTOR:-$GITHUB_ACTOR}")"
+              # 링크는 <a> 로 감싸지 않고 URL 그대로 둔다
+              add "링크" "$(esc "$IN_URL")"
+              ;;
+
             *)
-              echo "::error::event_kind 는 pr | review | deploy 중 하나여야 한다 (현재: '${EVENT_KIND}')"
+              echo "::error::event_kind 는 pr | review | deploy | gap-registered | api-deployed 중 하나여야 한다 (현재: '${EVENT_KIND}')"
               exit 1
               ;;
           esac
@@ -300,6 +341,7 @@ jobs:
           BOT_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
           TO_PR: ${{ secrets.TELEGRAM_TO_PR }}
           TO_DEPLOY: ${{ secrets.TELEGRAM_TO_DEPLOY }}
+          TO_FE_BE: ${{ secrets.TELEGRAM_TO_FE_BE }}
           TEXT: ${{ steps.msg.outputs.text }}
         run: |
           set -euo pipefail
@@ -307,6 +349,7 @@ jobs:
           case "$EVENT_KIND" in
             pr|review) CHAT_ID="$TO_PR";  HINT="레포 Secret TELEGRAM_TO_PR 에 이 레포의 PR 방 id 를 등록한다" ;;
             deploy) CHAT_ID="$TO_DEPLOY"; HINT="조직 Secret TELEGRAM_TO_DEPLOY 의 Repository access 에 이 레포를 추가한다" ;;
+            gap-registered|api-deployed) CHAT_ID="$TO_FE_BE"; HINT="조직 Secret TELEGRAM_TO_FE_BE 가 이 레포에 보이게 한다(Repository access)" ;;
           esac
           # 방을 못 찾으면 다른 방으로 대신 보내지 않고 실패시킨다 — PR 방은 레포마다 다르다
           if [[ -z "$BOT_TOKEN" ]]; then echo "::error::Secret TELEGRAM_TOKEN 이 비어 있다 — 조직 Secret 의 Repository access 에 이 레포를 추가한다"; exit 1; fi
