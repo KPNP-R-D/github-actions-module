@@ -67,6 +67,8 @@ jobs:
         id: msg
         shell: bash
         env:
+          # 문자열 자르기(${v:0:n})가 바이트가 아니라 문자 단위가 되게 한다
+          LC_ALL: C.UTF-8
           GH_TOKEN: ${{ github.token }}
           EVENT_KIND: ${{ inputs.event_kind }}
           IN_PROJECT: ${{ inputs.project }}
