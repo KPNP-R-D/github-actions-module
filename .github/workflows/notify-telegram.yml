@@ -5,7 +5,7 @@ on:
   workflow_call:
     inputs:
       event_kind:
-        description: "pr | review | deploy | gap-registered | api-deployed"
+        description: "pr | review | deploy | gap-registered | gap-resolved | api-deployed"
         required: true
         type: string
       project:
@@ -29,19 +29,19 @@ on:
         required: false
         type: string
       url:
-        description: "배포된 서비스 주소 (deploy) · Jira 이슈 링크 (gap-registered·api-deployed)"
+        description: "배포된 서비스 주소 (deploy) · Jira 이슈 링크 (gap-registered·gap-resolved·api-deployed)"
         required: false
         type: string
       issue_key:
-        description: "Jira 이슈 키, 여럿이면 쉼표 (gap-registered·api-deployed)"
+        description: "Jira 이슈 키, 여럿이면 쉼표 (gap-registered·gap-resolved·api-deployed)"
         required: false
         type: string
       title:
-        description: "이슈 summary 또는 PR 제목 (gap-registered·api-deployed)"
+        description: "이슈 summary 또는 PR 제목 (gap-registered·gap-resolved·api-deployed)"
         required: false
         type: string
       summary:
-        description: "한 줄 요약 — 행 수·1차 분류·API 변경 요약 (gap-registered·api-deployed)"
+        description: "한 줄 요약 — 행 수·1차 분류·확정 분류·API 변경 요약 (gap-registered·gap-resolved·api-deployed)"
         required: false
         type: string
       pr:
@@ -300,10 +300,11 @@ jobs:
               add "서비스" "$(esc "$IN_URL")"
               ;;
 
-            # 프론트·백엔드 차이 처리 알림 — 로컬 스킬(spec-gap·api-change-notice)이 호출 레포의 workflow_dispatch 로 보낸다
-            gap-registered|api-deployed)
+            # 프론트·백엔드 차이 처리 알림 — 로컬 스킬(spec-gap·gap-resolve·api-change-notice)이 호출 레포의 workflow_dispatch 로 보낸다
+            gap-registered|gap-resolved|api-deployed)
               case "$EVENT_KIND" in
                 gap-registered) HEADER="🆕 기획서 차이 등록" ;;
+                gap-resolved)   HEADER="📋 기획서 차이 확정" ;;
                 api-deployed)   HEADER="🚀 API dev 반영" ;;
               esac
               if [[ -z "$IN_KEY$IN_TITLE$IN_PR" ]]; then echo "::error::issue_key · title · pr 중 하나는 있어야 한다"; exit 1; fi
@@ -320,7 +321,7 @@ jobs:
               ;;
 
             *)
-              echo "::error::event_kind 는 pr | review | deploy | gap-registered | api-deployed 중 하나여야 한다 (현재: '${EVENT_KIND}')"
+              echo "::error::event_kind 는 pr | review | deploy | gap-registered | gap-resolved | api-deployed 중 하나여야 한다 (현재: '${EVENT_KIND}')"
               exit 1
               ;;
           esac
@@ -351,7 +352,7 @@ jobs:
           case "$EVENT_KIND" in
             pr|review) CHAT_ID="$TO_PR";  HINT="레포 Secret TELEGRAM_TO_PR 에 이 레포의 PR 방 id 를 등록한다" ;;
             deploy) CHAT_ID="$TO_DEPLOY"; HINT="조직 Secret TELEGRAM_TO_DEPLOY 의 Repository access 에 이 레포를 추가한다" ;;
-            gap-registered|api-deployed) CHAT_ID="$TO_FE_BE"; HINT="조직 Secret TELEGRAM_TO_FE_BE 가 이 레포에 보이게 한다(Repository access)" ;;
+            gap-registered|gap-resolved|api-deployed) CHAT_ID="$TO_FE_BE"; HINT="조직 Secret TELEGRAM_TO_FE_BE 가 이 레포에 보이게 한다(Repository access)" ;;
           esac
           # 방을 못 찾으면 다른 방으로 대신 보내지 않고 실패시킨다 — PR 방은 레포마다 다르다
           if [[ -z "$BOT_TOKEN" ]]; then echo "::error::Secret TELEGRAM_TOKEN 이 비어 있다 — 조직 Secret 의 Repository access 에 이 레포를 추가한다"; exit 1; fi
