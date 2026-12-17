@@ -117,13 +117,23 @@ GitHub 이벤트가 아니라 로컬 Claude Code 스킬(kpnp-tools `spec-gap` ·
 🚀 API dev 반영                  ← 🆕 기획서 차이 등록 · 📋 기획서 차이 확정
 비호환 0 · 추가 1 · 동작 0         (inputs.summary 첫 줄 · 굵게 · 300자까지)
 
+👤 이백엔드(BE) → 김프론트(FE)      (inputs.from → inputs.to · 각 100자까지)
+
 이슈: KYORUGI-400                 (inputs.issue_key)
 제목: [KYORUGI-400] feat(kyorugi): 참가 목록에 QR 코드를 싣는다   (inputs.title · 200자까지)
 프로젝트: kyorugi                  (inputs.project)
 PR: #601 · https://github.com/KPNP-R-D/KPNP-Web/pull/601   (inputs.pr — 호출 레포의 PR)
-보낸 사람: front-dev              (워크플로를 실행한 사람)
 링크: https://kpnp.atlassian.net/browse/KYORUGI-400   (inputs.url)
 ```
+
+담당자 줄은 보내는 쪽 → 받는 쪽이다.
+
+| event_kind | 보내는 쪽(`from`) | 받는 쪽(`to`) | 빈 쪽 표시 |
+|---|---|---|---|
+| `gap-registered` | 프론트 `(FE)` | 백엔드 `(BE)` | `미기재(FE)` · `미배정(BE)` |
+| `gap-resolved` · `api-deployed` | 백엔드 `(BE)` | 프론트 `(FE)` | `미배정(BE)` · `담당 없음(FE)` |
+
+`from`·`to` 가 둘 다 비면 담당자 줄 대신 `보낸 사람: <워크플로를 실행한 GitHub 계정>` 줄을 낸다.
 
 ---
 
@@ -163,6 +173,8 @@ PR: #601 · https://github.com/KPNP-R-D/KPNP-Web/pull/601   (inputs.pr — 호�
 | `title` | 차이 처리 | 이슈 summary 또는 PR 제목 |
 | `summary` | 차이 처리 | 한 줄 요약 — 행 수·1차 분류·확정 분류·API 변경 요약 |
 | `pr` | 차이 처리 | 호출 레포의 PR 번호(숫자) |
+| `from` | 차이 처리 | 보내는 쪽 담당자 이름(여럿이면 쉼표) — `gap-registered` 는 프론트, 나머지는 백엔드 |
+| `to` | 차이 처리 | 받는 쪽 담당자 이름(여럿이면 쉼표) — `gap-registered` 는 백엔드, 나머지는 프론트 |
 
 입력값은 모두 첫 줄만 쓴다.
 
@@ -255,7 +267,7 @@ jobs:
 
 ### 차이 처리 알림 — `.github/workflows/notify-fe-be.yml`
 
-스킬이 `gh workflow run notify-fe-be.yml --repo <레포> --json < inputs.json` 으로 실행한다. `workflow_dispatch` 는 기본 브랜치에 파일이 있어야 실행된다. 이 알림 종류는 v2.8.0 부터 있다(`gap-resolved` 는 v2.9.0 부터) — `v2` 태그가 그 뒤를 가리킨 다음에 호출 워크플로를 넣는다.
+스킬이 `gh workflow run notify-fe-be.yml --repo <레포> --json < inputs.json` 으로 실행한다. `workflow_dispatch` 는 기본 브랜치에 파일이 있어야 실행된다. 이 알림 종류는 v2.8.0 부터 있다(`gap-resolved` 는 v2.9.0 부터, `from`·`to` 는 v2.10.0 부터) — `v2` 태그가 그 뒤를 가리킨 다음에 호출 워크플로를 넣는다.
 
 ```yaml
 name: Notify FE-BE
@@ -273,6 +285,8 @@ on:
       project: { type: string, required: false }
       pr: { type: string, required: false }
       url: { type: string, required: false }
+      from: { type: string, required: false }
+      to: { type: string, required: false }
 
 jobs:
   notify:
@@ -285,6 +299,8 @@ jobs:
       project: ${{ inputs.project }}
       pr: ${{ inputs.pr }}
       url: ${{ inputs.url }}
+      from: ${{ inputs.from }}
+      to: ${{ inputs.to }}
     secrets: inherit
 ```
 

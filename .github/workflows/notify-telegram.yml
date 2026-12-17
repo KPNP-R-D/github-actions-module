@@ -48,6 +48,14 @@ on:
         description: "PR 번호 (api-deployed)"
         required: false
         type: string
+      from:
+        description: "보내는 쪽 담당자 이름, 여럿이면 쉼표 — gap-registered 는 프론트, gap-resolved·api-deployed 는 백엔드 (차이 처리)"
+        required: false
+        type: string
+      to:
+        description: "받는 쪽 담당자 이름, 여럿이면 쉼표 — gap-registered 는 백엔드, gap-resolved·api-deployed 는 프론트 (차이 처리)"
+        required: false
+        type: string
     secrets:
       TELEGRAM_TOKEN:
         required: false
@@ -81,6 +89,8 @@ jobs:
           IN_TITLE: ${{ inputs.title }}
           IN_SUMMARY: ${{ inputs.summary }}
           IN_PR: ${{ inputs.pr }}
+          IN_FROM: ${{ inputs.from }}
+          IN_TO: ${{ inputs.to }}
         run: |
           set -euo pipefail
 
@@ -95,7 +105,7 @@ jobs:
           api() { local out; if out="$(gh api "$@" 2>/dev/null)"; then printf '%s' "$out"; fi; }
 
           # 한 줄에 「항목: 값」 하나 — 입력값은 첫 줄만 쓴다
-          for v in IN_PROJECT IN_ENV IN_MESSAGE IN_TAG IN_URL IN_KEY IN_TITLE IN_SUMMARY IN_PR; do printf -v "$v" '%s' "${!v%%$'\n'*}"; done
+          for v in IN_PROJECT IN_ENV IN_MESSAGE IN_TAG IN_URL IN_KEY IN_TITLE IN_SUMMARY IN_PR IN_FROM IN_TO; do printf -v "$v" '%s' "${!v%%$'\n'*}"; done
 
           # 머리말 바로 아래가 핵심 묶음, 그 뒤는 굵은 소제목으로 묶는다. 빈 묶음은 소제목째 뺀다
           BODY=""; SECTION=""; CUR=()
@@ -311,11 +321,21 @@ jobs:
               if [[ -n "$IN_PR" && ! "$IN_PR" =~ ^[0-9]+$ ]]; then echo "::error::pr 은 숫자여야 한다 (현재: '${IN_PR}')"; exit 1; fi
               # 요약 줄만 눈에 띄게 — 머리말 바로 아래 · 줄 전체 굵게
               if [[ -n "$IN_SUMMARY" ]]; then CUR+=("<b>$(esc "${IN_SUMMARY:0:300}")</b>" ""); fi
+              # 담당자 방향 줄 — 보내는 쪽 → 받는 쪽. 한쪽만 비면 자리표시를 넣고, 둘 다 비면(from·to 를 모르는 호출) 실행자 줄로 대신한다
+              if [[ -n "$IN_FROM$IN_TO" ]]; then
+                if [[ "$EVENT_KIND" == "gap-registered" ]]; then
+                  FROM_ROLE="FE"; TO_ROLE="BE"; FROM_NONE="미기재"; TO_NONE="미배정"
+                else
+                  FROM_ROLE="BE"; TO_ROLE="FE"; FROM_NONE="미배정"; TO_NONE="담당 없음"
+                fi
+                FROM_NAME="${IN_FROM:0:100}"; TO_NAME="${IN_TO:0:100}"
+                CUR+=("👤 $(esc "${FROM_NAME:-$FROM_NONE}")($FROM_ROLE) → $(esc "${TO_NAME:-$TO_NONE}")($TO_ROLE)" "")
+              fi
               add "이슈" "$(esc "$IN_KEY")"
               add "제목" "$(esc "${IN_TITLE:0:200}")"
               add "프로젝트" "$(esc "$IN_PROJECT")"
               if [[ -n "$IN_PR" ]]; then add "PR" "#$IN_PR · $(esc "$SERVER/$REPO/pull/$IN_PR")"; fi
-              add "보낸 사람" "$(esc "${GITHUB_TRIGGERING_ACTOR:-$GITHUB_ACTOR}")"
+              if [[ -z "$IN_FROM$IN_TO" ]]; then add "보낸 사람" "$(esc "${GITHUB_TRIGGERING_ACTOR:-$GITHUB_ACTOR}")"; fi
               # 링크는 <a> 로 감싸지 않고 URL 그대로 둔다
               add "링크" "$(esc "$IN_URL")"
               ;;
